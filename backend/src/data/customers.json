@@ -1,0 +1,35 @@
+[
+  {
+    "id": "cust_001",
+    "name": "Aarav Mehta",
+    "phone": "+919900000001",
+    "email": "aarav@example.com",
+    "segment": "high-intent",
+    "stage": "qualification",
+    "consent": true,
+    "kycStatus": "pending",
+    "notes": "Interested in pay-in-3 for a laptop purchase"
+  },
+  {
+    "id": "cust_002",
+    "name": "Diya Sharma",
+    "phone": "+919900000002",
+    "email": "diya@example.com",
+    "segment": "warm",
+    "stage": "follow-up",
+    "consent": true,
+    "kycStatus": "verified",
+    "notes": "Needs clarity on zero-cost EMI terms"
+  },
+  {
+    "id": "cust_003",
+    "name": "Kabir Singh",
+    "phone": "+919900000003",
+    "email": "kabir@example.com",
+    "segment": "at-risk",
+    "stage": "drop-off",
+    "consent": true,
+    "kycStatus": "pending",
+    "notes": "Stopped after checking affordability"
+  }
+]

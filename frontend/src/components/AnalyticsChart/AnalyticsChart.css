@@ -1,0 +1,10 @@
+.analytics-chart {
+  width: 100%;
+}
+
+.analytics-chart-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 16px;
+}

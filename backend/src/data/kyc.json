@@ -1,0 +1,14 @@
+[
+  {
+    "id": "kyc_identity",
+    "category": "identity",
+    "required": ["PAN", "mobile verification", "government ID"],
+    "note": "Do not promise approval before verification is complete."
+  },
+  {
+    "id": "kyc_affordability",
+    "category": "affordability",
+    "required": ["purchase amount", "merchant details", "basic eligibility signals"],
+    "note": "Use source-of-truth product policy when discussing affordability terms."
+  }
+]

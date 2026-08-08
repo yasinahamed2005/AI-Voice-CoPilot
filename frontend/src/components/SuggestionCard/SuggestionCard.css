@@ -1,0 +1,93 @@
+.suggestion-card {
+  background: var(--bg-main);
+  border-radius: var(--radius-sm);
+  padding: 14px 16px;
+  border: 1px solid var(--border-color);
+  transition: border-color 0.2s ease;
+}
+
+.suggestion-card:hover {
+  border-color: var(--primary);
+}
+
+.suggestion-high {
+  border-left: 3px solid var(--danger);
+}
+
+.suggestion-medium {
+  border-left: 3px solid var(--warning);
+}
+
+.suggestion-card-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.suggestion-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.9375rem;
+  flex-shrink: 0;
+}
+
+.suggestion-icon-warning {
+  background: var(--warning-light);
+  color: var(--warning);
+}
+
+.suggestion-icon-info {
+  background: var(--info-light);
+  color: var(--info);
+}
+
+.suggestion-icon-success {
+  background: var(--success-light);
+  color: var(--success);
+}
+
+.suggestion-card-meta {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.suggestion-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.suggestion-priority {
+  font-size: 0.625rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+
+.priority-high {
+  background: var(--danger-light);
+  color: var(--danger);
+}
+
+.priority-medium {
+  background: var(--warning-light);
+  color: var(--warning);
+}
+
+.suggestion-text {
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  margin: 0;
+}

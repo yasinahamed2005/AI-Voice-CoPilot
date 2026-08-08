@@ -1,0 +1,18 @@
+[
+  {
+    "id": "prod_payin3",
+    "name": "Pay-in-3",
+    "tagline": "Split an eligible purchase into 3 equal, zero-cost installments.",
+    "benefits": ["Lower upfront burden", "Zero-cost EMI", "Fast eligibility checks"],
+    "cta": "Check eligibility and continue onboarding",
+    "sourceOfTruth": "product-policy-v1"
+  },
+  {
+    "id": "prod_kyc_flow",
+    "name": "KYC Onboarding",
+    "tagline": "Complete identity verification before terms are finalized.",
+    "benefits": ["Faster approval", "Regulatory compliance", "Cleaner CRM handoff"],
+    "cta": "Collect required documents",
+    "sourceOfTruth": "kyc-policy-v1"
+  }
+]

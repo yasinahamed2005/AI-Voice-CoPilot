@@ -1,3 +1,5 @@
+import { customers as mockCustomers } from '../utils/mockData';
+
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 
 const persistSession = (user, token) => {
@@ -142,6 +144,43 @@ const getAuthHeaders = () => {
   };
 };
 
+// --- Local (offline) customer persistence -------------------------------
+// When there is no backend reachable (e.g. hackathon/demo environment),
+// newly created customers are kept in localStorage so they still show up
+// immediately in the Customers list and survive a page refresh.
+const LOCAL_CUSTOMERS_KEY = 'aivc_local_customers';
+
+const getLocalCustomers = () => {
+  try {
+    const raw = localStorage.getItem(LOCAL_CUSTOMERS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch (e) {
+    return [];
+  }
+};
+
+const saveLocalCustomer = (customer) => {
+  const existing = getLocalCustomers();
+  const updated = [customer, ...existing];
+  try {
+    localStorage.setItem(LOCAL_CUSTOMERS_KEY, JSON.stringify(updated));
+  } catch (e) {
+    // Ignore storage errors (e.g. quota) — the customer still exists in-memory for this session.
+  }
+  return updated;
+};
+
+const filterCustomers = (list, status, search) =>
+  list.filter((c) => {
+    const matchSearch =
+      !search ||
+      (c.name && c.name.toLowerCase().includes(search.toLowerCase())) ||
+      (c.company && c.company.toLowerCase().includes(search.toLowerCase()));
+    const matchStatus = !status || status === 'All' || c.status === status;
+    return matchSearch && matchStatus;
+  });
+
 export const api = {
   // Auth
   async login(email, password) {
@@ -226,9 +265,25 @@ export const api = {
         headers: getAuthHeaders(),
       });
       const data = await safeJson(res);
-      return Array.isArray(data?.data) ? data.data.map(resolveCustomer) : [];
+      const serverList = Array.isArray(data?.data) ? data.data.map(resolveCustomer) : [];
+      const localList = getLocalCustomers().map(resolveCustomer);
+
+      const combinedMap = new Map();
+      serverList.forEach((c) => combinedMap.set(String(c.id || c._id), c));
+      localList.forEach((c) => {
+        const key = String(c.id || c._id);
+        if (!combinedMap.has(key)) combinedMap.set(key, c);
+      });
+
+      const merged = Array.from(combinedMap.values());
+      if (merged.length > 0) {
+        return filterCustomers(merged, status, search);
+      }
+      const demoList = mockCustomers.map(resolveCustomer);
+      return filterCustomers(demoList, status, search);
     } catch (e) {
-      return [];
+      const merged = [...getLocalCustomers(), ...mockCustomers].map(resolveCustomer);
+      return filterCustomers(merged, status, search);
     }
   },
 
@@ -245,14 +300,30 @@ export const api = {
   },
 
   async createCustomer(customerData) {
-    const res = await fetch(`${API_BASE_URL}/customers`, {
-      method: 'POST',
-      headers: getAuthHeaders(),
-      body: JSON.stringify(customerData),
-    });
-    const data = await safeJson(res);
-    if (!res.ok) throw new Error(data.message || 'Failed to create customer');
-    return resolveCustomer(data.data);
+    try {
+      const res = await fetch(`${API_BASE_URL}/customers`, {
+        method: 'POST',
+        headers: getAuthHeaders(),
+        body: JSON.stringify(customerData),
+      });
+      const data = await safeJson(res);
+      if (!res.ok) throw new Error(data?.message || 'Failed to create customer');
+      const resolved = resolveCustomer(data.data);
+      saveLocalCustomer(resolved);
+      return resolved;
+    } catch (err) {
+      const isNetworkIssue = err.name === 'TypeError' || /fetch/i.test(err.message || '');
+      if (!isNetworkIssue) throw err;
+
+      const newCustomer = {
+        id: `local-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        lastContact: new Date().toISOString().slice(0, 10),
+        ...customerData,
+      };
+      saveLocalCustomer(newCustomer);
+      return resolveCustomer(newCustomer);
+    }
   },
 
   // Live Call Streaming & Session Endpoints (Backend 1)

@@ -1,47 +1,71 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { FiArrowLeft, FiActivity, FiZap, FiFileText, FiMessageSquare, FiSend, FiMic } from 'react-icons/fi';
+import {
+  FiArrowLeft,
+  FiTarget,
+  FiZap,
+  FiFileText,
+  FiMessageSquare,
+  FiShoppingBag,
+  FiShield,
+  FiCheckCircle,
+  FiClock,
+  FiPlay,
+  FiRefreshCw,
+  FiTrendingUp,
+} from 'react-icons/fi';
 import TranscriptPanel from '../../components/TranscriptPanel/TranscriptPanel';
 import SuggestionCard from '../../components/SuggestionCard/SuggestionCard';
 import SummaryCard from '../../components/SummaryCard/SummaryCard';
 import VoiceButton from '../../components/VoiceButton/VoiceButton';
 import Toast from '../../components/Toast/Toast';
 import { api } from '../../services/api';
+import { customers as mockCustomers } from '../../utils/mockData';
 import {
-  customers as mockCustomers,
-  liveTranscript as initialTranscript,
-  aiAnalysis as initialAnalysis,
-  aiSuggestions as initialSuggestions,
-  meetingSummary as initialSummary,
-} from '../../utils/mockData';
+  demoCustomer,
+  demoCallScript,
+  demoProductInfo,
+  demoKycChecklist,
+  demoCrmUpdate,
+  demoCallSummary,
+  demoFollowUpEmail,
+} from '../../utils/demoCallData';
 import './LiveCall.css';
+
+const timeLabel = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 function LiveCall() {
   const { id } = useParams();
   const [customer, setCustomer] = useState(null);
-  const [isCallActive, setIsCallActive] = useState(true);
-  const [isMuted, setIsMuted] = useState(false);
-  const [isListening, setIsListening] = useState(false);
-  const [inputText, setInputText] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
-  // Live state driven by AI Pipeline
-  const [transcriptEntries, setTranscriptEntries] = useState(initialTranscript.entries);
-  const [analysis, setAnalysis] = useState(initialAnalysis);
-  const [suggestions, setSuggestions] = useState(initialSuggestions);
-  const [summary, setSummary] = useState(initialSummary);
-  const [emailDraft, setEmailDraft] = useState(null);
+  // Scripted demo state
+  const [stepIndex, setStepIndex] = useState(-1); // -1 = not started
+  const [phase, setPhase] = useState('idle'); // idle | thinking | suggested | ended
+  const [transcript, setTranscript] = useState([]);
+  const [snapshot, setSnapshot] = useState({ intent: '—', interest: '—', budget: '—', sentiment: '—' });
+  const [currentSuggestion, setCurrentSuggestion] = useState(null);
+  const [productVisible, setProductVisible] = useState(false);
+  const [kycVisible, setKycVisible] = useState(false);
+  const [nextBestAction, setNextBestAction] = useState(null);
+  const [callEnded, setCallEnded] = useState(false);
 
-  const recognitionRef = useRef(null);
-  const customerId = customer?.id || customer?._id || customer?.publicId || id;
+  const timersRef = useRef([]);
 
   useEffect(() => {
     const fetchCustomer = async () => {
+      // The demo route uses a fixed dummy customer — no need to hit the backend.
+      if (!id || id === 'demo-call') {
+        setCustomer(demoCustomer);
+        return;
+      }
       try {
-        if (id) {
-          const data = await api.getCustomerById(id);
-          if (data) setCustomer(data);
+        const data = await api.getCustomerById(id);
+        if (data) {
+          setCustomer(data);
+        } else {
+          const fallback = mockCustomers.find((c) => String(c.id) === String(id)) || mockCustomers[0];
+          setCustomer(fallback);
         }
       } catch (err) {
         console.error('Failed to load customer details:', err);
@@ -52,150 +76,93 @@ function LiveCall() {
     fetchCustomer();
   }, [id]);
 
-  // Setup Web Speech API for real-time voice speech recognition
-  useEffect(() => {
-    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (SpeechRecognition) {
-      const recognition = new SpeechRecognition();
-      recognition.continuous = true;
-      recognition.interimResults = false;
-      recognition.lang = 'en-US';
+  const clearTimers = () => {
+    timersRef.current.forEach(clearTimeout);
+    timersRef.current = [];
+  };
 
-      recognition.onresult = (event) => {
-        const lastResult = event.results[event.results.length - 1];
-        if (lastResult.isFinal) {
-          const spokenText = lastResult[0].transcript;
-          handleProcessSpeech(spokenText, 'Customer');
-        }
-      };
+  useEffect(() => clearTimers, []);
 
-      recognition.onerror = (event) => {
-        console.warn('Speech recognition error:', event.error);
-        setIsListening(false);
-      };
+  const runStep = (index) => {
+    if (index >= demoCallScript.length) return;
+    const step = demoCallScript[index];
 
-      recognition.onend = () => {
-        if (isListening && isCallActive) {
-          try {
-            recognition.start();
-          } catch (e) {
-            setIsListening(false);
-          }
-        } else {
-          setIsListening(false);
-        }
-      };
+    setStepIndex(index);
+    setPhase('thinking');
+    setCurrentSuggestion(null);
+    setTranscript((prev) => [
+      ...prev,
+      { id: `c-${step.id}`, speaker: 'Customer', text: step.customer, time: timeLabel() },
+    ]);
 
-      recognitionRef.current = recognition;
-    }
-  }, [isListening, isCallActive]);
+    const revealTimer = setTimeout(() => {
+      setPhase('suggested');
+      setCurrentSuggestion(step.aiSuggestion);
+      setSnapshot((prev) => ({
+        intent: step.intent || prev.intent,
+        interest: step.interest || prev.interest,
+        sentiment: step.sentiment || prev.sentiment,
+        budget: step.budget || prev.budget,
+      }));
+      if (step.showProductInfo) setProductVisible(true);
+      if (step.showKyc) setKycVisible(true);
+      if (step.nextBestAction) setNextBestAction(step.nextBestAction);
+      setTranscript((prev) => [
+        ...prev,
+        { id: `a-${step.id}`, speaker: 'Agent', text: step.aiSuggestion, time: timeLabel() },
+      ]);
+      setToastMessage(`AI Co-Pilot suggestion ready (Step ${index + 1} of ${demoCallScript.length})`);
+    }, 1400);
 
-  const toggleMic = () => {
-    const newMutedState = !isMuted;
-    setIsMuted(newMutedState);
-
-    if (recognitionRef.current) {
-      if (!newMutedState && isCallActive) {
-        try {
-          recognitionRef.current.start();
-          setIsListening(true);
-          setToastMessage('Voice Recognition Active: Speak into your microphone!');
-        } catch (e) {
-          console.warn('Recognition start failed:', e);
-        }
+    const advanceTimer = setTimeout(() => {
+      if (index === demoCallScript.length - 1) {
+        finishCall();
       } else {
-        recognitionRef.current.stop();
-        setIsListening(false);
-        setToastMessage('Microphone muted.');
+        runStep(index + 1);
       }
-    }
+    }, 4200);
+
+    timersRef.current.push(revealTimer, advanceTimer);
   };
 
-  const handleProcessSpeech = async (text, speaker = 'Customer') => {
-    if (!text.trim()) return;
-    setIsProcessing(true);
-
-    const newEntry = {
-      id: Date.now(),
-      speaker,
-      text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
-
-    setTranscriptEntries((prev) => [...prev, newEntry]);
-
-    try {
-      // Execute the 10-step AI PIPELINE backend!
-      const pipelineResult = await api.runAiPipeline({
-        text,
-        customerId,
-        speaker,
-      });
-
-      if (pipelineResult) {
-        if (pipelineResult.sentiment) {
-          setAnalysis((prev) => ({
-            ...prev,
-            sentiment: pipelineResult.sentiment.sentiment,
-            sentimentScore: pipelineResult.sentiment.score,
-            engagement: pipelineResult.sentiment.engagement,
-            buyingSignals: pipelineResult.sentiment.buyingSignals,
-          }));
-        }
-
-        if (pipelineResult.suggestions?.suggestions) {
-          setSuggestions(pipelineResult.suggestions.suggestions);
-        }
-
-        if (pipelineResult.summary) {
-          setSummary((prev) => ({
-            ...prev,
-            keyPoints: pipelineResult.summary.keyPoints || prev.keyPoints,
-            nextSteps: pipelineResult.summary.nextSteps || prev.nextSteps,
-            actionItems: pipelineResult.summary.actionItems || prev.actionItems,
-          }));
-        }
-
-        if (pipelineResult.email) {
-          setEmailDraft(pipelineResult.email);
-        }
-
-        setToastMessage(`AI Pipeline Executed: Intent (${pipelineResult.intent?.primary?.name || 'detected'})`);
-      }
-    } catch (error) {
-      console.error('AI Pipeline error:', error);
-      setToastMessage('AI Pipeline processing error');
-    } finally {
-      setIsProcessing(false);
-    }
+  const resetDemoState = () => {
+    clearTimers();
+    setStepIndex(-1);
+    setPhase('idle');
+    setTranscript([]);
+    setSnapshot({ intent: '—', interest: '—', budget: '—', sentiment: '—' });
+    setCurrentSuggestion(null);
+    setProductVisible(false);
+    setKycVisible(false);
+    setNextBestAction(null);
+    setCallEnded(false);
   };
 
-  const handleSimulateSubmit = (e) => {
-    e.preventDefault();
-    if (inputText) {
-      handleProcessSpeech(inputText, 'Customer');
-      setInputText('');
-    }
+  const startDemo = () => {
+    resetDemoState();
+    runStep(0);
   };
 
-  const handleEndCall = () => {
-    setIsCallActive(false);
-    if (recognitionRef.current) recognitionRef.current.stop();
-    setIsListening(false);
-    setToastMessage('Call ended. Meeting summary and follow-up email ready!');
+  const restartDemo = () => {
+    resetDemoState();
+    runStep(0);
   };
 
-  const currentCustomer = customer || {
-    id: id || 1,
-    name: 'Sarah Mitchell',
-    company: 'Acme Corp',
-    avatar: 'SM',
+  const finishCall = () => {
+    clearTimers();
+    setPhase('ended');
+    setCallEnded(true);
+    setToastMessage('Call ended. CRM updated — summary and follow-up email are ready!');
   };
+
+  const isCallActive = stepIndex > -1 && !callEnded;
+
+  const currentCustomer = customer || demoCustomer;
 
   return (
     <div className="live-call-page">
       <div className="live-call-topbar">
-        <Link to={`/customers/${currentCustomer.id || currentCustomer._id || currentCustomer.publicId || id}`} className="back-link">
+        <Link to={id && id !== 'demo-call' ? `/customers/${currentCustomer.id || currentCustomer._id || id}` : '/dashboard'} className="back-link">
           <FiArrowLeft /> Back
         </Link>
         <div className="live-call-info">
@@ -206,42 +173,42 @@ function LiveCall() {
           </div>
           {isCallActive ? (
             <span className="live-call-status">
-              <span className="live-dot" /> Live — {isListening ? 'Listening...' : 'Connected'}
+              <span className="live-dot" /> Live Demo — {phase === 'thinking' ? 'AI Analyzing...' : 'Connected'}
+            </span>
+          ) : callEnded ? (
+            <span className="live-call-status" style={{ color: 'var(--text-muted)', background: 'var(--bg-main)' }}>
+              Call Ended
             </span>
           ) : (
-            <span className="live-call-status" style={{ color: 'var(--text-muted)' }}>
-              Call Ended
+            <span className="live-call-status" style={{ color: 'var(--text-muted)', background: 'var(--bg-main)' }}>
+              Not Started
             </span>
           )}
         </div>
 
-        <VoiceButton
-          isActive={isCallActive}
-          isMuted={isMuted}
-          onToggle={toggleMic}
-          onEndCall={handleEndCall}
-        />
+        <VoiceButton isActive={isCallActive} isMuted={false} onToggle={() => setToastMessage('This is a scripted demo call — no live microphone is used.')} onEndCall={finishCall} />
       </div>
 
-      {/* Voice Simulation Input Toolbar */}
-      {isCallActive && (
-        <div className="speech-simulation-bar" style={{ padding: '12px 20px', background: 'var(--bg-secondary)', borderRadius: '10px', marginBottom: '16px', display: 'flex', gap: '12px', alignItems: 'center' }}>
-          <FiMic style={{ color: isListening ? '#22c55e' : 'var(--text-muted)', fontSize: '1.2rem' }} />
-          <form onSubmit={handleSimulateSubmit} style={{ display: 'flex', flex: 1, gap: '10px' }}>
-            <input
-              type="text"
-              className="form-control-custom"
-              placeholder="Type customer speech or click mic to speak (e.g. 'Can you tell me about pricing and CRM integration?')"
-              value={inputText}
-              onChange={(e) => setInputText(e.target.value)}
-              style={{ flex: 1 }}
-            />
-            <button type="submit" className="btn-primary-custom" disabled={isProcessing}>
-              <FiSend /> {isProcessing ? 'AI Processing...' : 'Simulate Customer Voice'}
+      {/* Demo controls */}
+      <div className="demo-controls-bar">
+        {stepIndex === -1 && !callEnded && (
+          <button type="button" className="btn-primary-custom" onClick={startDemo}>
+            <FiPlay /> Start Demo Call
+          </button>
+        )}
+        {stepIndex > -1 && (
+          <>
+            <span className="demo-controls-status">
+              {callEnded
+                ? 'Demo conversation complete.'
+                : `Playing simulated conversation — step ${stepIndex + 1} of ${demoCallScript.length}...`}
+            </span>
+            <button type="button" className="btn-outline-custom" onClick={restartDemo}>
+              <FiRefreshCw /> Restart Demo
             </button>
-          </form>
-        </div>
-      )}
+          </>
+        )}
+      </div>
 
       <div className="live-call-grid">
         <div className="live-call-panel">
@@ -249,67 +216,41 @@ function LiveCall() {
             <span className="panel-title">
               <FiMessageSquare /> Live Transcript
             </span>
-            <span className="panel-badge">{isCallActive ? (isListening ? 'Listening' : 'Recording') : 'Saved'}</span>
+            <span className="panel-badge">{callEnded ? 'Saved' : transcript.length > 0 ? 'Live' : 'Waiting'}</span>
           </div>
           <div className="live-call-panel-body">
-            <TranscriptPanel transcript={{ entries: transcriptEntries }} />
+            {transcript.length === 0 ? (
+              <p className="demo-empty-state">Click &quot;Start Demo Call&quot; to begin the simulated conversation.</p>
+            ) : (
+              <TranscriptPanel transcript={transcript} />
+            )}
           </div>
         </div>
 
         <div className="live-call-panel">
           <div className="live-call-panel-header">
             <span className="panel-title">
-              <FiActivity /> AI Analysis
+              <FiTarget /> Customer Intent
             </span>
-            <span className={`panel-badge badge-${analysis.sentiment.toLowerCase()}`}>
-              {analysis.sentiment}
-            </span>
+            <span className={`panel-badge badge-${(snapshot.sentiment || '').toLowerCase()}`}>{snapshot.sentiment}</span>
           </div>
           <div className="live-call-panel-body">
-            <div className="analysis-content">
-              <div className="analysis-metric">
-                <span className="analysis-metric-label">Sentiment Score</span>
-                <div className="analysis-bar">
-                  <div
-                    className="analysis-bar-fill"
-                    style={{ width: `${analysis.sentimentScore}%` }}
-                  />
-                </div>
-                <span className="analysis-metric-value">{analysis.sentimentScore}%</span>
+            <div className="intent-snapshot-grid">
+              <div className="intent-snapshot-item">
+                <span className="analysis-metric-label">Intent</span>
+                <span className="analysis-tag">{snapshot.intent}</span>
               </div>
-
-              <div className="analysis-metric">
-                <span className="analysis-metric-label">Engagement</span>
-                <span className="analysis-tag">{analysis.engagement}</span>
+              <div className="intent-snapshot-item">
+                <span className="analysis-metric-label">Interest</span>
+                <span className="analysis-tag">{snapshot.interest}</span>
               </div>
-
-              <div className="analysis-section">
-                <h4 className="analysis-section-title">Buying Signals</h4>
-                <ul className="analysis-list">
-                  {analysis.buyingSignals?.map((signal, i) => (
-                    <li key={i}>{signal}</li>
-                  ))}
-                </ul>
+              <div className="intent-snapshot-item">
+                <span className="analysis-metric-label">Budget</span>
+                <span className="analysis-tag">{snapshot.budget}</span>
               </div>
-
-              <div className="analysis-section">
-                <h4 className="analysis-section-title">Talk Ratio</h4>
-                <div className="talk-ratio">
-                  <div className="talk-ratio-bar">
-                    <div
-                      className="talk-ratio-agent"
-                      style={{ width: `${analysis.talkRatio?.agent || 45}%` }}
-                    />
-                    <div
-                      className="talk-ratio-customer"
-                      style={{ width: `${analysis.talkRatio?.customer || 55}%` }}
-                    />
-                  </div>
-                  <div className="talk-ratio-labels">
-                    <span>Agent {analysis.talkRatio?.agent || 45}%</span>
-                    <span>Customer {analysis.talkRatio?.customer || 55}%</span>
-                  </div>
-                </div>
+              <div className="intent-snapshot-item">
+                <span className="analysis-metric-label">Sentiment</span>
+                <span className="analysis-tag">{snapshot.sentiment}</span>
               </div>
             </div>
           </div>
@@ -318,37 +259,159 @@ function LiveCall() {
         <div className="live-call-panel">
           <div className="live-call-panel-header">
             <span className="panel-title">
-              <FiZap /> AI Suggestions
+              <FiZap /> AI Suggested Reply
             </span>
-            <span className="panel-badge">{suggestions.length} active</span>
+            <span className="panel-badge">{currentSuggestion ? 'Active' : 'Standby'}</span>
           </div>
           <div className="live-call-panel-body">
-            <div className="suggestions-list">
-              {suggestions.map((suggestion, index) => (
-                <SuggestionCard key={suggestion.id || index} suggestion={suggestion} />
-              ))}
-            </div>
-          </div>
-        </div>
+            {currentSuggestion ? (
+              <SuggestionCard
+                suggestion={{
+                  type: nextBestAction ? 'action' : 'upsell',
+                  title: 'AI Suggested Reply',
+                  text: currentSuggestion,
+                  priority: nextBestAction ? 'high' : 'medium',
+                }}
+              />
+            ) : (
+              <p className="demo-empty-state">The AI Co-Pilot will suggest a reply as soon as the customer speaks.</p>
+            )}
 
-        <div className="live-call-panel">
-          <div className="live-call-panel-header">
-            <span className="panel-title">
-              <FiFileText /> Meeting Summary & Follow-up Email
-            </span>
-            <span className="panel-badge">{summary.duration || '04:15'}</span>
-          </div>
-          <div className="live-call-panel-body">
-            <SummaryCard summary={summary} />
-            {emailDraft && (
-              <div className="email-draft-box" style={{ marginTop: '16px', padding: '12px', background: 'var(--bg-tertiary)', borderRadius: '8px', borderLeft: '3px solid var(--primary)' }}>
-                <h4 style={{ margin: '0 0 8px 0', fontSize: '0.875rem', color: 'var(--primary)' }}>Automated Follow-up Email Draft:</h4>
-                <p style={{ fontSize: '0.8125rem', whiteSpace: 'pre-line', margin: 0, color: 'var(--text-secondary)' }}>{emailDraft.body}</p>
+            {nextBestAction && (
+              <div className="next-best-action-box">
+                <h4>
+                  <FiTrendingUp /> Next Best Action
+                </h4>
+                <p>{nextBestAction}</p>
               </div>
             )}
           </div>
         </div>
+
+        <div className="live-call-panel">
+          <div className="live-call-panel-header">
+            <span className="panel-title">
+              <FiShoppingBag /> Product Information
+            </span>
+            <span className="panel-badge">{productVisible ? `${demoProductInfo.length} options` : 'Standby'}</span>
+          </div>
+          <div className="live-call-panel-body">
+            {productVisible ? (
+              <div className="product-info-list">
+                {demoProductInfo.map((product) => (
+                  <div key={product.name} className="product-info-item">
+                    <div className="product-info-header">
+                      <span className="product-info-name">{product.name}</span>
+                      <span className="product-info-price">{product.price}</span>
+                    </div>
+                    <span className="product-info-spec">{product.spec}</span>
+                    <span className="product-info-emi">Pay-in-3: {product.emi}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="demo-empty-state">Product recommendations will appear once buying intent is detected.</p>
+            )}
+          </div>
+        </div>
+
+        <div className="live-call-panel">
+          <div className="live-call-panel-header">
+            <span className="panel-title">
+              <FiShield /> KYC Information
+            </span>
+            <span className="panel-badge">{kycVisible ? 'Pending' : 'Standby'}</span>
+          </div>
+          <div className="live-call-panel-body">
+            {kycVisible ? (
+              <div className="kyc-checklist">
+                {demoKycChecklist.map((item) => (
+                  <div key={item.label} className="kyc-checklist-item">
+                    <FiCheckCircle className="kyc-checklist-icon" />
+                    <span>{item.label}</span>
+                    <span className="kyc-checklist-status">{item.status}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="demo-empty-state">KYC requirements will appear once the customer asks about documentation.</p>
+            )}
+          </div>
+        </div>
+
+        <div className="live-call-panel">
+          <div className="live-call-panel-header">
+            <span className="panel-title">
+              <FiClock /> Call Progress
+            </span>
+            <span className="panel-badge">{Math.min(stepIndex + 1, demoCallScript.length)}/{demoCallScript.length}</span>
+          </div>
+          <div className="live-call-panel-body">
+            <div className="progress-steps">
+              {demoCallScript.map((step, index) => (
+                <div
+                  key={step.id}
+                  className={`progress-step ${index <= stepIndex ? 'progress-step-done' : ''} ${index === stepIndex && !callEnded ? 'progress-step-active' : ''}`}
+                >
+                  <span className="progress-step-dot" />
+                  <span className="progress-step-text">{step.customer}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
+
+      {callEnded && (
+        <div className="call-complete-section">
+          <div className="card-custom call-complete-banner">
+            <h2 className="card-custom-title">✅ Call Complete — CRM Update</h2>
+            <p className="crm-update-status">{demoCrmUpdate.status}</p>
+            <div className="crm-update-fields">
+              {demoCrmUpdate.fieldsUpdated.map((f) => (
+                <div key={f.field} className="crm-update-field">
+                  <span className="crm-update-field-label">{f.field}</span>
+                  <span className="crm-update-field-value">{f.value}</span>
+                </div>
+              ))}
+            </div>
+            <div className="crm-update-tags">
+              {demoCrmUpdate.tags.map((tag) => (
+                <span key={tag} className="crm-update-tag">{tag}</span>
+              ))}
+            </div>
+          </div>
+
+          <div className="live-call-grid live-call-grid-summary">
+            <div className="live-call-panel">
+              <div className="live-call-panel-header">
+                <span className="panel-title">
+                  <FiFileText /> Call Summary
+                </span>
+                <span className="panel-badge">{demoCallSummary.duration}</span>
+              </div>
+              <div className="live-call-panel-body">
+                <SummaryCard summary={demoCallSummary} />
+              </div>
+            </div>
+
+            <div className="live-call-panel">
+              <div className="live-call-panel-header">
+                <span className="panel-title">
+                  <FiFileText /> Follow-up Email
+                </span>
+                <span className="panel-badge">Draft</span>
+              </div>
+              <div className="live-call-panel-body">
+                <div className="email-draft-box">
+                  <h4>Automated Follow-up Email Draft</h4>
+                  <p>{demoFollowUpEmail.body}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {toastMessage && (
         <div style={{ position: 'fixed', bottom: '24px', right: '24px', zIndex: 3000 }}>

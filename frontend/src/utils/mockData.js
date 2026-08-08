@@ -7,7 +7,7 @@ export const dashboardStats = {
 };
 
 export const quickActions = [
-  { id: 1, label: 'Start New Call', icon: 'phone', path: '/customers' },
+  { id: 1, label: 'Start New Call', icon: 'phone', path: '/live-call/demo-call' },
   { id: 2, label: 'View Customers', icon: 'users', path: '/customers' },
   { id: 3, label: 'Call History', icon: 'history', path: '/calls' },
   { id: 4, label: 'Analytics', icon: 'chart', path: '/analytics' },

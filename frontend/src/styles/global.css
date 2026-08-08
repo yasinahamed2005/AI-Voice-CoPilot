@@ -353,10 +353,9 @@ body::selection {
 .live-call-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
+  grid-auto-rows: minmax(260px, auto);
   gap: 20px;
-  height: calc(100vh - var(--navbar-height) - 120px);
-  min-height: 500px;
+  height: auto;
 }
 
 .live-call-panel {

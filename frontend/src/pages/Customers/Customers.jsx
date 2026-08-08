@@ -25,6 +25,7 @@ function Customers() {
   const [industry, setIndustry] = useState('Technology');
   const [status, setStatus] = useState('Interested');
   const [toastMessage, setToastMessage] = useState('');
+  const [toastType, setToastType] = useState('success');
 
   const fetchCustomers = async () => {
     setLoading(true);
@@ -53,29 +54,66 @@ function Customers() {
     fetchCustomers();
   }, [search, statusFilter]);
 
+  const [formErrors, setFormErrors] = useState({});
+  const [isSaving, setIsSaving] = useState(false);
+
+  const validateForm = () => {
+    const errors = {};
+    if (!name.trim()) errors.name = 'Full name is required.';
+    if (!company.trim()) errors.company = 'Company is required.';
+    if (!email.trim()) {
+      errors.email = 'Email is required.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      errors.email = 'Enter a valid email address.';
+    }
+    if (!phone.trim()) {
+      errors.phone = 'Phone number is required.';
+    } else if (!/^[+()\d\s-]{7,}$/.test(phone.trim())) {
+      errors.phone = 'Enter a valid phone number.';
+    }
+    setFormErrors(errors);
+    return Object.keys(errors).length === 0;
+  };
+
   const handleAddCustomer = async (e) => {
     e.preventDefault();
+
+    if (!validateForm()) {
+      setToastType('error');
+      setToastMessage('Please fill in all required fields correctly.');
+      return;
+    }
+
+    setIsSaving(true);
     try {
-      const avatar = name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+      const avatar = name.trim().split(/\s+/).map((n) => n[0]).join('').toUpperCase().slice(0, 2);
       await api.createCustomer({
-        name,
-        company,
-        email,
-        phone,
+        name: name.trim(),
+        company: company.trim(),
+        email: email.trim(),
+        phone: phone.trim(),
         budget,
         industry,
         status,
         avatar: avatar || 'CU',
       });
-      setToastMessage(`Customer ${name} added successfully!`);
+      setToastType('success');
+      setToastMessage(`Customer ${name.trim()} added successfully!`);
       setIsModalOpen(false);
       setName('');
       setCompany('');
       setEmail('');
       setPhone('');
-      fetchCustomers();
+      setBudget('$50,000');
+      setIndustry('Technology');
+      setStatus('Interested');
+      setFormErrors({});
+      await fetchCustomers();
     } catch (err) {
+      setToastType('error');
       setToastMessage(err.message || 'Failed to add customer');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -140,23 +178,27 @@ function Customers() {
       )}
 
       {/* Add Customer Modal */}
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Add New Customer">
+      <Modal isOpen={isModalOpen} onClose={() => { setIsModalOpen(false); setFormErrors({}); }} title="Add New Customer">
         <form onSubmit={handleAddCustomer} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div>
             <label className="form-label-custom">Full Name</label>
             <input type="text" className="form-control-custom" placeholder="e.g. Eleanor Vance" value={name} onChange={(e) => setName(e.target.value)} required />
+            {formErrors.name && <span style={{ color: 'var(--danger)', fontSize: '0.75rem' }}>{formErrors.name}</span>}
           </div>
           <div>
             <label className="form-label-custom">Company</label>
             <input type="text" className="form-control-custom" placeholder="e.g. Vanguard Tech" value={company} onChange={(e) => setCompany(e.target.value)} required />
+            {formErrors.company && <span style={{ color: 'var(--danger)', fontSize: '0.75rem' }}>{formErrors.company}</span>}
           </div>
           <div>
             <label className="form-label-custom">Email Address</label>
             <input type="email" className="form-control-custom" placeholder="eleanor@vanguard.io" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            {formErrors.email && <span style={{ color: 'var(--danger)', fontSize: '0.75rem' }}>{formErrors.email}</span>}
           </div>
           <div>
             <label className="form-label-custom">Phone</label>
             <input type="text" className="form-control-custom" placeholder="+1 (555) 000-1122" value={phone} onChange={(e) => setPhone(e.target.value)} required />
+            {formErrors.phone && <span style={{ color: 'var(--danger)', fontSize: '0.75rem' }}>{formErrors.phone}</span>}
           </div>
           <div style={{ display: 'flex', gap: '12px' }}>
             <div style={{ flex: 1 }}>
@@ -185,15 +227,15 @@ function Customers() {
           </div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '12px' }}>
-            <button type="button" className="btn-secondary-custom" onClick={() => setIsModalOpen(false)}>Cancel</button>
-            <button type="submit" className="btn-primary-custom">Save Customer</button>
+            <button type="button" className="btn-secondary-custom" onClick={() => { setIsModalOpen(false); setFormErrors({}); }}>Cancel</button>
+            <button type="submit" className="btn-primary-custom" disabled={isSaving}>{isSaving ? 'Saving...' : 'Save Customer'}</button>
           </div>
         </form>
       </Modal>
 
       {toastMessage && (
         <div style={{ position: 'fixed', bottom: '24px', right: '24px', zIndex: 3000 }}>
-          <Toast message={toastMessage} type="success" onClose={() => setToastMessage('')} />
+          <Toast message={toastMessage} type={toastType} onClose={() => setToastMessage('')} />
         </div>
       )}
     </div>
